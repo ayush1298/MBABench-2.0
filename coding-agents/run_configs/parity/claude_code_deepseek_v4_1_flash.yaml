@@ -1,0 +1,19 @@
+# claudecode_ppapi/deepseek-v4.1-flash — the original side of the Harbor parity experiment
+# (MBABench 2.0 Harbor adapter). Claude Code driving deepseek-v4.1-flash through the
+# app.ppapi.ai gateway via the sandbox relay. Needs GATEWAY_API_KEY, Docker, and the sandbox
+# image built with the Claude Code version the Harbor side installs:
+#
+#   docker build --build-arg CLAUDE_CODE_VERSION=2.1.251 --build-arg CODEX_VERSION=0.155.1 \
+#       -t mbabench-coding-agent:parity coding-agents/docker/
+#
+# parity/run_original.sh runs it over the 10 parity tasks, one output root per run.
+
+agent_model_name: claudecode_ppapi/deepseek-v4.1-flash
+template_version: v13
+
+tasks:
+  first: 1
+  last: 101
+
+sandbox:
+  image: mbabench-coding-agent:parity

@@ -59,6 +59,15 @@ AGENT_KEY_CONFIG = {"claude": "anthropic_api_key", "codex": "openai_api_key"}
 FORGE_KEY_ENV = "FORGE_API_KEY"
 FORGE_KEY_CONFIG = "forge_api_key"
 
+# Any other gateway an identity routes through (its env.TRAJ_UPSTREAM is not a
+# vendor API) is keyed the same way, on its own key: the Harbor parity cohort
+# claudecode_ppapi/* reaches DeepSeek V4.1 Flash through an Anthropic-compatible
+# gateway. The key enters the container as the CLI's usual variable
+# (ANTHROPIC_API_KEY for Claude Code).
+GATEWAY_KEY_ENV = "GATEWAY_API_KEY"
+GATEWAY_KEY_CONFIG = "gateway_api_key"
+VENDOR_APIS = {"https://api.anthropic.com", "https://api.openai.com"}
+
 # Egress allowlist per agent CLI: the model API only — CLI telemetry is
 # disabled via env, and the firewall fails closed on unresolvable domains.
 # Extend per-run via sandbox.network_allow if a CLI needs another endpoint.
@@ -199,9 +208,10 @@ class RunConfig:
 
     @property
     def allowed_domains(self) -> list[str]:
-        # A Forge run reaches TensorBlock only: without the vendor's API in the
-        # allowlist, nothing in the container can send the Forge key there.
-        if is_forge(self.agent):
+        # A Forge (or other gateway) run reaches the gateway only: without the
+        # vendor's API in the allowlist, nothing in the container can send the
+        # gateway key there.
+        if is_forge(self.agent) or is_gateway(self.agent):
             host = urlparse(self.agent.env["TRAJ_UPSTREAM"]).hostname
             base = [host] if host else []
         else:
@@ -346,6 +356,13 @@ def is_forge(agent: AgentConfig) -> bool:
     return "tensorblock" in agent.env.get("TRAJ_UPSTREAM", "").lower()
 
 
+def is_gateway(agent: AgentConfig) -> bool:
+    """True when the identity sends its calls to a non-vendor gateway other than
+    TensorBlock Forge (env.TRAJ_UPSTREAM set to anything but a vendor API)."""
+    upstream = agent.env.get("TRAJ_UPSTREAM", "").rstrip("/")
+    return bool(upstream) and upstream not in VENDOR_APIS and not is_forge(agent)
+
+
 def uses_codex_catalog(agent: AgentConfig) -> bool:
     """True when the identity points Codex at the mounted model catalog."""
     return agent.cli == "codex" and any(CODEX_CATALOG_TARGET in a for a in agent.extra_args)
@@ -358,6 +375,10 @@ def resolve_api_key(cfg: RunConfig) -> str:
         return (os.environ.get(FORGE_KEY_ENV)
                 or repo_config.repo_value("keys", FORGE_KEY_CONFIG)
                 or "")
+    if is_gateway(cfg.agent):
+        return (os.environ.get(GATEWAY_KEY_ENV)
+                or repo_config.repo_value("keys", GATEWAY_KEY_CONFIG)
+                or "")
     return (os.environ.get(cfg.api_key_env)
             or repo_config.repo_value("keys", AGENT_KEY_CONFIG[cfg.agent.cli])
             or "")
@@ -366,15 +387,23 @@ def resolve_api_key(cfg: RunConfig) -> str:
 def resolve_secrets(cfg: RunConfig) -> str:
     """Fail fast on a missing API key, before any work is done."""
     forge = is_forge(cfg.agent)
+    gateway = is_gateway(cfg.agent)
     # Only the relay reads TRAJ_UPSTREAM. Without it the CLI would call its
-    # vendor's API directly — carrying the Forge key.
-    if forge and not (cfg.record_trajectory and cfg.sandbox.mode == "docker"):
+    # vendor's API directly — carrying the Forge (or gateway) key.
+    if (forge or gateway) and not (cfg.record_trajectory and cfg.sandbox.mode == "docker"):
         raise SystemExit(
-            f"{cfg.agent_model_name} reaches TensorBlock Forge only through the "
+            f"{cfg.agent_model_name} reaches its gateway only through the "
             f"trajectory relay: it needs sandbox.mode docker and record_trajectory on"
         )
     api_key = resolve_api_key(cfg)
     if not api_key:
+        if gateway:
+            raise SystemExit(
+                f"Missing {GATEWAY_KEY_ENV}: set it in the environment, a .env next "
+                f"to coding_agent/, or <MBABench>/config/config.yaml "
+                f"keys.{GATEWAY_KEY_CONFIG} (a gateway identity never falls back to "
+                f"{cfg.api_key_env})"
+            )
         if forge:
             raise SystemExit(
                 f"Missing {FORGE_KEY_ENV}: set it in the environment, a .env next "
@@ -390,7 +419,7 @@ def resolve_secrets(cfg: RunConfig) -> str:
     # The vendors' key prefixes differ (Anthropic: sk-ant-..., OpenAI: sk-... but
     # never sk-ant-). A key in the wrong slot would otherwise be retried 15 times
     # against the wrong API as 401 Unauthorized before the attempt fails.
-    if not forge:
+    if not (forge or gateway):
         looks_anthropic = api_key.startswith("sk-ant-")
         if cfg.agent.cli == "codex" and looks_anthropic:
             raise SystemExit(

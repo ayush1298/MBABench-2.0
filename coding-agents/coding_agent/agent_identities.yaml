@@ -399,3 +399,33 @@
     # ~8 GLM lanes; the relay's default 8 retries give up after ~5 min and Codex then ends the attempt on
     # the 429. 60 retries (60 s apart after the first few) ride out an hour, as the cli pipeline does.
     TRAJ_RETRY_429_MAX: "60"
+
+# ---------------------------------------------------------------------------
+# 2026-12-02: Harbor parity cohort (MBABench 2.0 Harbor adapter, harbor-index/adapters#8).
+# Claude Code driving DeepSeek V4.1 Flash through the 2077AI New API gateway
+# (https://app.ppapi.ai, Anthropic-compatible /v1/messages), billed to the gateway
+# key (GATEWAY_API_KEY, config.is_gateway). env.TRAJ_UPSTREAM points the relay at the
+# gateway, so the sandbox reaches app.ppapi.ai only. Probed the same day: x-api-key auth
+# accepted, max_tokens 128000 accepted, streamed tool_use well-formed.
+# The env below matches what Harbor's claude-code agent sets for a custom base URL
+# (harbor 0.23.0, agents/installed/claude_code.py run()): every model alias and the
+# subagent model resolve to the run's model (no Claude model is ever called), background
+# tasks on, IS_SANDBOX. The Harbor side passes the same CLAUDE_HARNESS_ENV, telemetry
+# switches and the two pins below, and installs the same Claude Code version (image
+# mbabench-coding-agent:parity, CLAUDE_CODE_VERSION=2.1.251, the v2 pin).
+- agent_model_name: claudecode_ppapi/deepseek-v4.1-flash
+  cli: claude
+  model: deepseek-v4.1-flash
+  effort: null
+  extra_args: []
+  env:
+    TRAJ_UPSTREAM: https://app.ppapi.ai
+    CLAUDE_CODE_MAX_OUTPUT_TOKENS: "128000"
+    API_TIMEOUT_MS: "3600000"
+    ANTHROPIC_DEFAULT_SONNET_MODEL: deepseek-v4.1-flash
+    ANTHROPIC_DEFAULT_OPUS_MODEL: deepseek-v4.1-flash
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: deepseek-v4.1-flash
+    CLAUDE_CODE_SUBAGENT_MODEL: deepseek-v4.1-flash
+    FORCE_AUTO_BACKGROUND_TASKS: "1"
+    ENABLE_BACKGROUND_TASKS: "1"
+    IS_SANDBOX: "1"
