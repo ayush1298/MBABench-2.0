@@ -62,3 +62,21 @@ JUDGE_IMAGE=<image> parity/grade_original.sh 1
 the Harbor adapter's verifier image (built from `src/mbabench-2-0/.../tests/Dockerfile`
 of the adapter), so both sides were graded by the same container.
 `grade_original.sh` writes `outputs/parity/run<N>/accuracy.json`.
+
+## Results (2026-12-02 / 03)
+
+| Run | Original (this fork) | Harbor |
+|---|---|---|
+| 1 | 0.6452 | 0.6752 |
+| 2 | 0.6664 | 0.7102 |
+| 3 | 0.7248 | 0.7912 |
+| mean ± SEM | 0.6788 ± 0.0238 | 0.7255 ± 0.0344 |
+
+The run ranges overlap; the per-task MSE between the two sides' three-run means is 0.0132.
+
+Infrastructure failures are re-run, never scored: an attempt cut off by the host sleeping, by a
+provider outage before it saved a workbook, or by the operator. Such a row is marked `deprecated`
+with its reason in `task_attempts.jsonl`, and the task is re-run with
+`TASK_IDS=<id> parity/run_original.sh <run>`. When a provider cuts a reply stream midway, Claude
+Code behind the trajectory relay stops with `API Error: InvalidHTTPResponse`, which upstream's
+`validate.py` records as an agent failure. That is how these show up.
