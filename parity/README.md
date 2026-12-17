@@ -22,8 +22,11 @@ Medium 4, Medium-Hard 3, Hard 2). One `random.Random(2026)` draws
 `rng.sample(sorted ids, quota)` per stratum in that order. Tasks 83, 85, 89, 99 and 101
 are left out of the draw because their multi-million-cell workbooks take hours to grade.
 
-A task scores 0 when the attempt banks no workbook, or when the answer check cannot read
-its answers. The Harbor verifier applies the same rule (`MBABENCH_GRADING=accuracy`).
+A task scores 0 when the attempt banks no workbook, or when the answer check cannot find the
+attempt's answers. An answer check that fails on the golden workbook, or crashes, is a grading
+failure and is not scored. The Harbor verifier applies the same rule (`MBABENCH_GRADING=accuracy`).
+Each workbook has one vote in a run's mean, however many questions it asks.
+`python -m unittest parity/test_collect_accuracy.py` checks these rules.
 
 ## Changes from upstream
 
@@ -74,9 +77,18 @@ of the adapter), so both sides were graded by the same container.
 
 The run ranges overlap; the per-task MSE between the two sides' three-run means is 0.0132.
 
-Infrastructure failures are re-run, never scored: an attempt cut off by the host sleeping, by a
+Infrastructure failures are re-run, not scored: an attempt cut off by the host sleeping, by a
 provider outage before it saved a workbook, or by the operator. Such a row is marked `deprecated`
 with its reason in `task_attempts.jsonl`, and the task is re-run with
 `TASK_IDS=<id> parity/run_original.sh <run>`. When a provider cuts a reply stream midway, Claude
 Code behind the trajectory relay stops with `API Error: InvalidHTTPResponse`, which upstream's
-`validate.py` records as an agent failure. That is how these show up.
+`validate.py` records as an agent failure if no workbook was saved, and grades otherwise.
+
+Two counted attempts are exceptions, one per side and both on task 78: original run 2 (0.47) and
+Harbor run 1 (0.67) ended on an API error after the host had slept, with a workbook already saved,
+and were scored as delivered. The run ranges overlap whatever these two attempts had scored.
+
+Both were re-run on 2026-12-17, but the re-runs are not counted. By then the gateway served
+`deepseek-v4.1-flash` as `deepseek-v4-1-flash-261214`, not the `-261017` snapshot of every counted
+attempt, which it no longer offers. The original re-run stopped on `InvalidHTTPResponse` before it saved a
+workbook, and its row is marked `deprecated`. The Harbor re-run scored 1.0.

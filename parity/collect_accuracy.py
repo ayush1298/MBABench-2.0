@@ -10,9 +10,12 @@ grade_scratch/grade_runs/<run>/<task>__attempt_<id>__.../. Writes
 A task's accuracy is the answer check's fraction_correct (the share of the
 Questions-sheet answers that match the golden workbook). It is 0 when the
 attempt banked no workbook (agent failure, or a timeout before one was saved)
-or when the answer check could not read its answers (status other than "ok").
-That is the rule of the Harbor verifier's MBABENCH_GRADING=accuracy mode. The
-run's accuracy is the mean over the parity tasks.
+or when the answer check could not find the attempt's answers (side "attempt").
+An answer check that fails on the golden workbook (side "golden") or crashes
+(status "error") is a grading failure, not a score, and stops the script. That
+is the rule of the Harbor verifier's MBABENCH_GRADING=accuracy mode. The run's
+accuracy is the mean over the parity tasks: each workbook has one vote, however
+many questions it asks.
 
 A parity task with no attempt row (infra_failure / needs_review are not
 recorded) stops the script: re-run it, or list it in --zero to score it 0 (a
@@ -40,6 +43,22 @@ def answer_checks(run_dir: Path) -> dict[int, dict]:
         if match:
             found[int(match.group(1))] = json.loads(path.read_text(encoding="utf-8"))
     return found
+
+
+def accuracy_of(check: dict) -> float | None:
+    """fraction_correct, 0 when the attempt's answers could not be found, or None
+    when the answer check itself failed (golden side, or a crash)."""
+    fraction = check.get("fraction_correct")
+    if check.get("status") == "ok" and fraction is not None:
+        return float(fraction)
+    if check.get("status") != "ok" and check.get("side") == "attempt":
+        return 0.0
+    return None
+
+
+def mean_accuracy(per_task: list[float]) -> float:
+    """Unweighted mean over tasks (answers are never pooled across workbooks)."""
+    return sum(per_task) / len(per_task)
 
 
 def main() -> int:
@@ -83,10 +102,14 @@ def main() -> int:
             continue
         else:
             check = checks[row["id"]]
-            fraction = check.get("fraction_correct")
-            ok = check.get("status") == "ok" and fraction is not None
+            score = accuracy_of(check)
+            if score is None:
+                problems.append(
+                    f"task {task_id}: answer check failed (status={check.get('status')}, "
+                    f"side={check.get('side')}): {check.get('reason') or check.get('error')}")
+                continue
             entry.update(
-                accuracy=float(fraction) if ok else 0.0,
+                accuracy=score,
                 status=check.get("status"),
                 n_questions=check.get("n_questions"),
                 n_match=check.get("n_match"),
@@ -97,7 +120,7 @@ def main() -> int:
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 1
-    accuracy = sum(t["accuracy"] for t in tasks.values()) / len(args.tasks)
+    accuracy = mean_accuracy([t["accuracy"] for t in tasks.values()])
     result = {"run_dir": str(args.run_dir), "label": LABEL, "accuracy": accuracy,
               "tasks": {str(k): v for k, v in tasks.items()}}
     (args.run_dir / "accuracy.json").write_text(json.dumps(result, indent=2) + "\n")
