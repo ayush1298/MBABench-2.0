@@ -70,12 +70,15 @@ of the adapter), so both sides were graded by the same container.
 
 | Run | Original (this fork) | Harbor |
 |---|---|---|
-| 1 | 0.6452 | 0.6752 |
-| 2 | 0.6664 | 0.7102 |
+| 1 | 0.6452 | 0.6757 (9 of 10 tasks) |
+| 2 | 0.6882 (9 of 10 tasks) | 0.7102 |
 | 3 | 0.7248 | 0.7912 |
-| mean ± SEM | 0.6788 ± 0.0238 | 0.7255 ± 0.0344 |
+| mean ± SEM | 0.6861 ± 0.0230 | 0.7257 ± 0.0342 |
 
-The run ranges overlap; the per-task MSE between the two sides' three-run means is 0.0132.
+The run ranges overlap; the per-task MSE between the two sides' means is 0.0158. Original run 2 and
+Harbor run 1 are incomplete: each leaves out one interrupted task 78 attempt (see below). With both
+attempts scored as delivered, all ten tasks give 0.6788 ± 0.0238 and 0.7255 ± 0.0344 (MSE 0.0132),
+and the ranges overlap as well.
 
 Infrastructure failures are re-run, not scored: an attempt cut off by the host sleeping, by a
 provider outage before it saved a workbook, or by the operator. Such a row is marked `deprecated`
@@ -84,11 +87,15 @@ with its reason in `task_attempts.jsonl`, and the task is re-run with
 Code behind the trajectory relay stops with `API Error: InvalidHTTPResponse`, which upstream's
 `validate.py` records as an agent failure if no workbook was saved, and grades otherwise.
 
-Two counted attempts are exceptions, one per side and both on task 78: original run 2 (0.47) and
-Harbor run 1 (0.67) ended on an API error after the host had slept, with a workbook already saved,
-and were scored as delivered. The run ranges overlap whatever these two attempts had scored.
+Two attempts, one per side and both on task 78, ended on an API error after the host had slept, with a
+workbook already saved: original run 2 (0.47) and Harbor run 1 (0.67). They are kept in the records but
+left out of the numbers above:
 
-Both were re-run on 2026-12-17, but the re-runs are not counted. By then the gateway served
+```bash
+uv run python parity/collect_accuracy.py outputs/parity/run2 --exclude 78   # 0.6882
+```
+
+Both were re-run on 2026-12-17, but the re-runs are not counted either. By then the gateway served
 `deepseek-v4.1-flash` as `deepseek-v4-1-flash-261214`, not the `-261017` snapshot of every counted
 attempt, which it no longer offers. The original re-run stopped on `InvalidHTTPResponse` before it saved a
 workbook, and its row is marked `deprecated`. The Harbor re-run scored 1.0.

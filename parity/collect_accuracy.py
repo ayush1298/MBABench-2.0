@@ -17,6 +17,10 @@ is the rule of the Harbor verifier's MBABENCH_GRADING=accuracy mode. The run's
 accuracy is the mean over the parity tasks: each workbook has one vote, however
 many questions it asks.
 
+--exclude names tasks whose attempt was interrupted by an infrastructure failure
+and could not be re-run. They stay in the output, flagged, but are left out of
+the run's accuracy; accuracy_all_tasks keeps the mean with them.
+
 A parity task with no attempt row (infra_failure / needs_review are not
 recorded) stops the script: re-run it, or list it in --zero to score it 0 (a
 needs_review attempt delivered no solution.xlsx, which Harbor scores 0).
@@ -68,6 +72,8 @@ def main() -> int:
                         help="task ids of the run (default: the 10 parity tasks)")
     parser.add_argument("--zero", type=int, nargs="*", default=[],
                         help="parity tasks without an attempt row to score 0")
+    parser.add_argument("--exclude", type=int, nargs="*", default=[],
+                        help="tasks with an interrupted attempt to leave out of the mean")
     args = parser.parse_args()
 
     rows_file = args.run_dir.joinpath("attempts", *LABEL.split("/"), "task_attempts.jsonl")
@@ -120,12 +126,18 @@ def main() -> int:
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 1
-    accuracy = mean_accuracy([t["accuracy"] for t in tasks.values()])
-    result = {"run_dir": str(args.run_dir), "label": LABEL, "accuracy": accuracy,
-              "tasks": {str(k): v for k, v in tasks.items()}}
+    if unknown := set(args.exclude) - set(tasks):
+        parser.error(f"--exclude: not in this run: {sorted(unknown)}")
+    accuracy = mean_accuracy([t["accuracy"] for k, t in tasks.items() if k not in args.exclude])
+    result = {"run_dir": str(args.run_dir), "label": LABEL, "accuracy": accuracy}
+    if args.exclude:
+        result["accuracy_all_tasks"] = mean_accuracy([t["accuracy"] for t in tasks.values()])
+        result["excluded_tasks"] = sorted(args.exclude)
+    result["tasks"] = {str(k): v for k, v in tasks.items()}
     (args.run_dir / "accuracy.json").write_text(json.dumps(result, indent=2) + "\n")
     for task_id, entry in tasks.items():
-        print(f"task {task_id:>3}: {entry['accuracy']:.4f}  {entry['status']}")
+        note = "  excluded" if task_id in args.exclude else ""
+        print(f"task {task_id:>3}: {entry['accuracy']:.4f}  {entry['status']}{note}")
     print(f"accuracy: {accuracy:.4f}")
     return 0
 
